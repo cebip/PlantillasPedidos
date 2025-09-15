@@ -1,0 +1,1802 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cebip - Sistema de Pedidos</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif; }
+        .loading { display: flex; align-items: center; justify-content: center; height: 100vh; font-size: 18px; }
+        .space-y-4 > * + * { margin-top: 1rem; }
+        .space-y-6 > * + * { margin-top: 1.5rem; }
+        .space-x-2 > * + * { margin-left: 0.5rem; }
+        .space-x-4 > * + * { margin-left: 1rem; }
+        .grid { display: grid; }
+        .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+        .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .gap-4 { gap: 1rem; }
+        .gap-6 { gap: 1.5rem; }
+        @media (min-width: 768px) {
+            .md\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .md\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .md\\:flex { display: flex; }
+            .md\\:w-64 { width: 16rem; }
+            .md\\:hidden { display: none; }
+        }
+        @media (min-width: 1024px) {
+            .lg\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .lg\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+        }
+        select { appearance: none; background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3e%3c/svg%3e"); background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em; padding-right: 2.5rem; }
+        .chart-container { position: relative; height: 300px; width: 100%; }
+        .file-upload { border: 2px dashed #d1d5db; border-radius: 0.5rem; padding: 1.5rem; text-align: center; cursor: pointer; transition: all 0.2s; }
+        .file-upload:hover { border-color: #3b82f6; background-color: #f8fafc; }
+        .file-upload.dragover { border-color: #3b82f6; background-color: #eff6ff; }
+        .photo-preview { width: 80px; height: 80px; object-fit: cover; border-radius: 0.5rem; border: 2px solid #e5e7eb; }
+        .photo-container { position: relative; display: inline-block; margin: 0.25rem; }
+        .remove-photo { position: absolute; top: -8px; right: -8px; background: #ef4444; color: white; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer; border: 2px solid white; }
+    </style>
+</head>
+<body>
+    <div id="root">
+        <div class="loading">
+            <div>Cargando Sistema Cebip...</div>
+        </div>
+    </div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, createContext, useContext, useRef } = React;
+
+        // UI Components
+        const Card = ({ children, className = "" }) => (
+            <div className={`rounded-lg border bg-white shadow-sm p-0 ${className}`}>
+                {children}
+            </div>
+        );
+
+        const CardHeader = ({ children, className = "" }) => (
+            <div className={`flex flex-col space-y-1.5 p-6 ${className}`}>
+                {children}
+            </div>
+        );
+
+        const CardTitle = ({ children, className = "" }) => (
+            <h3 className={`text-xl font-semibold leading-none tracking-tight ${className}`}>
+                {children}
+            </h3>
+        );
+
+        const CardDescription = ({ children, className = "" }) => (
+            <p className={`text-sm text-gray-600 ${className}`}>
+                {children}
+            </p>
+        );
+
+        const CardContent = ({ children, className = "" }) => (
+            <div className={`p-6 pt-0 ${className}`}>
+                {children}
+            </div>
+        );
+
+        const Button = ({ children, onClick, disabled, variant = "default", size = "default", className = "", type = "button" }) => {
+            let variantClasses = "bg-blue-600 text-white hover:bg-blue-700";
+            if (variant === "outline") variantClasses = "border border-gray-300 bg-white hover:bg-gray-50 text-gray-700";
+            if (variant === "destructive") variantClasses = "bg-red-600 text-white hover:bg-red-700";
+            if (variant === "link") variantClasses = "text-blue-600 hover:underline bg-transparent";
+
+            let sizeClasses = "h-10 px-4 py-2";
+            if (size === "sm") sizeClasses = "h-9 px-3 text-sm";
+            if (size === "lg") sizeClasses = "h-11 px-8";
+
+            return (
+                <button
+                    type={type}
+                    className={`inline-flex items-center justify-center rounded-md font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:pointer-events-none disabled:opacity-50 ${variantClasses} ${sizeClasses} ${className}`}
+                    onClick={onClick}
+                    disabled={disabled}
+                >
+                    {children}
+                </button>
+            );
+        };
+
+        const Input = ({ value, onChange, type = "text", placeholder, required, id, className = "", accept, multiple }) => (
+            <input
+                id={id}
+                type={type}
+                value={value}
+                onChange={onChange}
+                placeholder={placeholder}
+                required={required}
+                accept={accept}
+                multiple={multiple}
+                className={`flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`}
+            />
+        );
+
+        const Label = ({ children, htmlFor, className = "" }) => (
+            <label htmlFor={htmlFor} className={`text-sm font-medium leading-none mb-2 block ${className}`}>
+                {children}
+            </label>
+        );
+
+        const Textarea = ({ value, onChange, rows = 3, placeholder, id, className = "" }) => (
+            <textarea
+                id={id}
+                value={value}
+                onChange={onChange}
+                rows={rows}
+                placeholder={placeholder}
+                className={`flex min-h-[80px] w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`}
+            />
+        );
+
+        const Select = ({ children, value, onValueChange, className = "" }) => {
+            return (
+                <select
+                    value={value}
+                    onChange={(e) => onValueChange(e.target.value)}
+                    className={`flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`}
+                >
+                    {children}
+                </select>
+            );
+        };
+
+        const SelectItem = ({ value, children }) => (
+            <option value={value}>{children}</option>
+        );
+
+        // Chart Component
+        const ChartComponent = ({ type, data, options, className = "" }) => {
+            const canvasRef = useRef(null);
+            const chartRef = useRef(null);
+
+            useEffect(() => {
+                if (canvasRef.current && window.Chart) {
+                    if (chartRef.current) {
+                        chartRef.current.destroy();
+                    }
+
+                    const ctx = canvasRef.current.getContext('2d');
+                    chartRef.current = new window.Chart(ctx, {
+                        type: type,
+                        data: data,
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            ...options
+                        }
+                    });
+                }
+
+                return () => {
+                    if (chartRef.current) {
+                        chartRef.current.destroy();
+                    }
+                };
+            }, [type, data, options]);
+
+            return (
+                <div className={`chart-container ${className}`}>
+                    <canvas ref={canvasRef}></canvas>
+                </div>
+            );
+        };
+
+        // Context
+        const AppContext = createContext({
+            currentUser: null,
+            setCurrentUser: () => {},
+            users: [],
+            setUsers: () => {},
+            orders: [],
+            setOrders: () => {}
+        });
+
+        // Sample Data
+        const sampleUsers = [
+            {
+                id: '1',
+                name: 'Administrador Fábrica',
+                email: 'admin@cebip.com',
+                password: 'fabrica2024',
+                role: 'admin',
+                sucursalName: 'Fábrica Central',
+                active: true,
+                createdAt: new Date('2024-01-01')
+            },
+            {
+                id: '2',
+                name: 'Juan Pérez',
+                email: 'sucursal.centro@cebip.com',
+                password: 'centro123',
+                role: 'sucursal',
+                sucursalName: 'Sucursal Centro',
+                active: true,
+                createdAt: new Date('2024-01-15')
+            },
+            {
+                id: '3',
+                name: 'María González',
+                email: 'sucursal.norte@cebip.com',
+                password: 'norte123',
+                role: 'sucursal',
+                sucursalName: 'Sucursal Norte',
+                active: true,
+                createdAt: new Date('2024-02-01')
+            }
+        ];
+
+        const sampleOrders = [
+            {
+                id: '1',
+                sucursalId: '2',
+                sucursalName: 'Sucursal Centro',
+                patientName: 'Juan',
+                patientLastName: 'Pérez',
+                weight: 75,
+                age: 35,
+                size: '42',
+                templateType: 'Deportiva',
+                format: 'Entera',
+                observations: 'Paciente con pie plano moderado',
+                attachments: [],
+                status: 'Produccion',
+                createdAt: new Date('2024-01-20'),
+                updatedAt: new Date('2024-01-22')
+            },
+            {
+                id: '2',
+                sucursalId: '2',
+                sucursalName: 'Sucursal Centro',
+                patientName: 'María',
+                patientLastName: 'González',
+                weight: 60,
+                age: 28,
+                size: '38',
+                templateType: 'Sandalia',
+                format: '2/3',
+                observations: 'Necesita soporte en el arco',
+                attachments: [],
+                status: 'Entregado',
+                createdAt: new Date('2024-01-18'),
+                updatedAt: new Date('2024-01-25')
+            },
+            {
+                id: '3',
+                sucursalId: '3',
+                sucursalName: 'Sucursal Norte',
+                patientName: 'Carlos',
+                patientLastName: 'Rodríguez',
+                weight: 82,
+                age: 45,
+                size: '44',
+                templateType: 'Multiperforada',
+                format: 'Entera',
+                observations: 'Diabetes tipo 2, requiere cuidado especial',
+                attachments: [],
+                status: 'Pendiente',
+                createdAt: new Date('2024-01-25'),
+                updatedAt: new Date('2024-01-25')
+            },
+            {
+                id: '4',
+                sucursalId: '3',
+                sucursalName: 'Sucursal Norte',
+                patientName: 'Ana',
+                patientLastName: 'López',
+                weight: 55,
+                age: 32,
+                size: '37',
+                templateType: 'Cuerina',
+                format: '2/3',
+                observations: 'Plantilla para uso diario',
+                attachments: [],
+                status: 'Terminado',
+                createdAt: new Date('2024-01-22'),
+                updatedAt: new Date('2024-01-28')
+            },
+            {
+                id: '5',
+                sucursalId: '2',
+                sucursalName: 'Sucursal Centro',
+                patientName: 'Pedro',
+                patientLastName: 'Martínez',
+                weight: 90,
+                age: 50,
+                size: '45',
+                templateType: 'Depresible',
+                format: 'Entera',
+                observations: 'Paciente con sobrepeso',
+                attachments: [],
+                status: 'Entregado',
+                createdAt: new Date('2024-01-10'),
+                updatedAt: new Date('2024-01-20')
+            }
+        ];
+
+        // Login Component
+        const LoginForm = ({ onLogin, users }) => {
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError('');
+
+                const user = users.find(u => u.email === email && u.password === password && u.active);
+                
+                if (user) {
+                    onLogin(user);
+                } else {
+                    setError('Email o contraseña incorrectos.');
+                }
+                
+                setLoading(false);
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+                    <Card className="w-full max-w-md">
+                        <CardHeader className="text-center">
+                            <CardTitle className="text-2xl font-bold text-gray-800">Cebip - Sistema de Pedidos</CardTitle>
+                            <CardDescription>Plantillas Ortopédicas Personalizadas</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <form onSubmit={handleLogin} className="space-y-4">
+                                {error && (
+                                    <div className="p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+                                        {error}
+                                    </div>
+                                )}
+                                <div>
+                                    <Label htmlFor="email">Email</Label>
+                                    <Input
+                                        id="email"
+                                        type="email"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        required
+                                        placeholder="Ingrese su email"
+                                    />
+                                </div>
+                                <div>
+                                    <Label htmlFor="password">Contraseña</Label>
+                                    <Input
+                                        id="password"
+                                        type="password"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        required
+                                        placeholder="Ingrese su contraseña"
+                                    />
+                                </div>
+                                <Button type="submit" disabled={loading} className="w-full">
+                                    {loading ? 'Iniciando sesión...' : 'Iniciar Sesión'}
+                                </Button>
+                            </form>
+                        </CardContent>
+                    </Card>
+                </div>
+            );
+        };
+
+        // User Management Component - CON ELIMINAR SUCURSALES
+        const UserManagement = () => {
+            const { users, setUsers, orders, setOrders } = useContext(AppContext);
+            const [showForm, setShowForm] = useState(false);
+            const [showCredentials, setShowCredentials] = useState(null);
+            const [formData, setFormData] = useState({
+                name: '',
+                email: '',
+                password: '',
+                sucursalName: ''
+            });
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                
+                const newUser = {
+                    id: Date.now().toString(),
+                    name: formData.name,
+                    email: formData.email,
+                    password: formData.password,
+                    sucursalName: formData.sucursalName,
+                    role: 'sucursal',
+                    active: true,
+                    createdAt: new Date()
+                };
+                
+                const updatedUsers = [...users, newUser];
+                setUsers(updatedUsers);
+                setShowCredentials(newUser);
+                setShowForm(false);
+                setFormData({ name: '', email: '', password: '', sucursalName: '' });
+            };
+
+            const generatePassword = () => {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+                let result = '';
+                for (let i = 0; i < 8; i++) {
+                    result += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                setFormData({...formData, password: result});
+            };
+
+            const copyCredentials = (user) => {
+                const credentials = `Credenciales de acceso para ${user.sucursalName}:
+Email: ${user.email}
+Contraseña: ${user.password}
+Sistema: Cebip - Plantillas Ortopédicas`;
+                
+                navigator.clipboard.writeText(credentials);
+                alert('Credenciales copiadas al portapapeles.');
+            };
+
+            const handleDeleteSucursal = (userId) => {
+                const user = users.find(u => u.id === userId);
+                if (confirm(`¿Estás seguro de eliminar la sucursal "${user.sucursalName}"?\n\nEsta acción eliminará:\n- El usuario de la sucursal\n- TODOS los pedidos asociados\n\nEsta acción NO se puede deshacer.`)) {
+                    const updatedUsers = users.filter(user => user.id !== userId);
+                    setUsers(updatedUsers);
+                    
+                    const updatedOrders = orders.filter(order => order.sucursalId !== userId);
+                    setOrders(updatedOrders);
+                    
+                    alert(`Sucursal "${user.sucursalName}" eliminada correctamente.`);
+                }
+            };
+
+            const handleToggleActive = (userId) => {
+                const updatedUsers = users.map(user =>
+                    user.id === userId ? { ...user, active: !user.active } : user
+                );
+                setUsers(updatedUsers);
+                
+                const user = users.find(u => u.id === userId);
+                alert(`Sucursal ${user?.active ? 'suspendida' : 'activada'} correctamente.`);
+            };
+
+            const handleEdit = (user) => {
+                setFormData({
+                    name: user.name,
+                    email: user.email,
+                    password: user.password,
+                    sucursalName: user.sucursalName
+                });
+                setShowForm(true);
+            };
+
+            if (showCredentials) {
+                return (
+                    <div className="space-y-6">
+                        <Card className="border-green-200 bg-green-50">
+                            <CardHeader>
+                                <CardTitle className="text-green-800">✅ Usuario Creado Exitosamente</CardTitle>
+                                <CardDescription className="text-green-700">
+                                    El usuario para {showCredentials.sucursalName} ha sido creado:
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="bg-white p-4 rounded-lg border space-y-3">
+                                    <div>
+                                        <Label className="font-semibold">Sucursal:</Label>
+                                        <p className="text-lg">{showCredentials.sucursalName}</p>
+                                    </div>
+                                    <div>
+                                        <Label className="font-semibold">Encargado:</Label>
+                                        <p className="text-lg">{showCredentials.name}</p>
+                                    </div>
+                                    <div>
+                                        <Label className="font-semibold">Email:</Label>
+                                        <p className="text-lg font-mono bg-gray-100 p-2 rounded">{showCredentials.email}</p>
+                                    </div>
+                                    <div>
+                                        <Label className="font-semibold">Contraseña:</Label>
+                                        <p className="text-lg font-mono bg-gray-100 p-2 rounded">{showCredentials.password}</p>
+                                    </div>
+                                </div>
+                                
+                                <div className="flex space-x-2 mt-4">
+                                    <Button 
+                                        onClick={() => copyCredentials(showCredentials)}
+                                        className="flex-1"
+                                    >
+                                        Copiar Credenciales
+                                    </Button>
+                                    <Button 
+                                        variant="outline"
+                                        onClick={() => setShowCredentials(null)}
+                                        className="flex-1"
+                                    >
+                                        Continuar
+                                    </Button>
+                                </div>
+                            </CardContent>
+                        </Card>
+                    </div>
+                );
+            }
+
+            if (showForm) {
+                return (
+                    <div className="space-y-6">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-2xl font-bold text-gray-800">Crear Nueva Sucursal</h2>
+                            <Button variant="outline" onClick={() => setShowForm(false)}>
+                                Cancelar
+                            </Button>
+                        </div>
+                        
+                        <Card>
+                            <CardContent className="pt-6">
+                                <form onSubmit={handleSubmit} className="space-y-4">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <Label htmlFor="name">Nombre del Encargado *</Label>
+                                            <Input
+                                                id="name"
+                                                value={formData.name}
+                                                onChange={(e) => setFormData({...formData, name: e.target.value})}
+                                                required
+                                                placeholder="Ej: Juan Pérez"
+                                            />
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="sucursalName">Nombre de la Sucursal *</Label>
+                                            <Input
+                                                id="sucursalName"
+                                                value={formData.sucursalName}
+                                                onChange={(e) => setFormData({...formData, sucursalName: e.target.value})}
+                                                required
+                                                placeholder="Ej: Sucursal Centro"
+                                            />
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="email">Email de acceso *</Label>
+                                            <Input
+                                                id="email"
+                                                type="email"
+                                                value={formData.email}
+                                                onChange={(e) => setFormData({...formData, email: e.target.value})}
+                                                required
+                                                placeholder="sucursal.centro@cebip.com"
+                                            />
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="password">Contraseña *</Label>
+                                            <div className="flex space-x-2">
+                                                <Input
+                                                    id="password"
+                                                    type="text"
+                                                    value={formData.password}
+                                                    onChange={(e) => setFormData({...formData, password: e.target.value})}
+                                                    required
+                                                    placeholder="Contraseña segura"
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    onClick={generatePassword}
+                                                    size="sm"
+                                                >
+                                                    Generar
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                    <Button type="submit" className="w-full">
+                                        Crear Usuario de Sucursal
+                                    </Button>
+                                </form>
+                            </CardContent>
+                        </Card>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-2xl font-bold text-gray-800">Gestión de Sucursales</h2>
+                        <Button onClick={() => setShowForm(true)}>
+                            ➕ Nueva Sucursal
+                        </Button>
+                    </div>
+                    
+                    <Card>
+                        <CardContent>
+                            <div className="overflow-x-auto">
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="border-b">
+                                            <th className="text-left py-2">Sucursal</th>
+                                            <th className="text-left py-2">Encargado</th>
+                                            <th className="text-left py-2">Email</th>
+                                            <th className="text-left py-2">Estado</th>
+                                            <th className="text-center py-2">Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {users.filter(user => user.role === 'sucursal').map(user => (
+                                            <tr key={user.id} className="border-b">
+                                                <td className="py-2 font-medium">{user.sucursalName}</td>
+                                                <td className="py-2">{user.name}</td>
+                                                <td className="py-2 font-mono text-sm">{user.email}</td>
+                                                <td className="py-2">
+                                                    <span className={`px-2 py-1 rounded-full text-xs ${
+                                                        user.active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                                    }`}>
+                                                        {user.active ? 'Activo' : 'Suspendido'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2">
+                                                    <div className="flex space-x-1 justify-center">
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => copyCredentials(user)}
+                                                            title="Copiar credenciales"
+                                                        >
+                                                            📋
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => handleEdit(user)}
+                                                            title="Editar"
+                                                        >
+                                                            ✏️
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => handleToggleActive(user.id)}
+                                                            title={user.active ? 'Suspender' : 'Activar'}
+                                                        >
+                                                            {user.active ? '⏸️' : '▶️'}
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="destructive"
+                                                            onClick={() => handleDeleteSucursal(user.id)}
+                                                            title="Eliminar sucursal permanentemente"
+                                                        >
+                                                            🗑️
+                                                        </Button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+            );
+        };
+
+        // Order Form Component - CON ADJUNTAR FOTOS
+        const OrderForm = ({ onClose, onSave, editOrder }) => {
+            const { currentUser } = useContext(AppContext);
+            const [formData, setFormData] = useState({
+                patientName: editOrder?.patientName || '',
+                patientLastName: editOrder?.patientLastName || '',
+                weight: editOrder?.weight || 0,
+                age: editOrder?.age || 0,
+                size: editOrder?.size || '',
+                templateType: editOrder?.templateType || 'Deportiva',
+                format: editOrder?.format || 'Entera',
+                observations: editOrder?.observations || ''
+            });
+
+            const [attachedPhotos, setAttachedPhotos] = useState(editOrder?.attachments || []);
+            const [dragOver, setDragOver] = useState(false);
+            const fileInputRef = useRef(null);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                
+                const orderData = {
+                    ...formData,
+                    attachments: attachedPhotos,
+                    sucursalId: currentUser?.id,
+                    sucursalName: currentUser?.sucursalName,
+                    status: editOrder?.status || 'Pendiente',
+                    createdAt: editOrder?.createdAt || new Date(),
+                    updatedAt: new Date()
+                };
+                
+                onSave(orderData);
+            };
+
+            const handleFileSelect = (files) => {
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    if (file.type.startsWith('image/') && file.size <= 5 * 1024 * 1024) { // Max 5MB
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            const newPhoto = {
+                                id: Date.now() + i,
+                                name: file.name,
+                                data: e.target.result,
+                                size: file.size
+                            };
+                            setAttachedPhotos(prev => [...prev, newPhoto]);
+                        };
+                        reader.readAsDataURL(file);
+                    } else if (file.size > 5 * 1024 * 1024) {
+                        alert(`El archivo ${file.name} es demasiado grande. Máximo 5MB por foto.`);
+                    }
+                }
+            };
+
+            const handleFileInputChange = (e) => {
+                const files = e.target.files;
+                if (files && files.length > 0) {
+                    handleFileSelect(files);
+                }
+                e.target.value = ''; // Reset input
+            };
+
+            const handleDrop = (e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const files = e.dataTransfer.files;
+                handleFileSelect(files);
+            };
+
+            const handleDragOver = (e) => {
+                e.preventDefault();
+                setDragOver(true);
+            };
+
+            const handleDragLeave = (e) => {
+                e.preventDefault();
+                setDragOver(false);
+            };
+
+            const removePhoto = (photoId) => {
+                setAttachedPhotos(prev => prev.filter(photo => photo.id !== photoId));
+            };
+
+            const formatFileSize = (bytes) => {
+                if (bytes === 0) return '0 Bytes';
+                const k = 1024;
+                const sizes = ['Bytes', 'KB', 'MB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+            };
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-2xl font-bold text-gray-800">
+                            {editOrder ? 'Editar Pedido' : 'Nuevo Pedido'}
+                        </h2>
+                        <Button variant="outline" onClick={onClose}>
+                            Cancelar
+                        </Button>
+                    </div>
+                    
+                    <Card>
+                        <CardContent className="pt-6">
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <Label htmlFor="patientName">Nombre del Paciente *</Label>
+                                        <Input
+                                            id="patientName"
+                                            value={formData.patientName}
+                                            onChange={(e) => setFormData({...formData, patientName: e.target.value})}
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="patientLastName">Apellido del Paciente *</Label>
+                                        <Input
+                                            id="patientLastName"
+                                            value={formData.patientLastName}
+                                            onChange={(e) => setFormData({...formData, patientLastName: e.target.value})}
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="weight">Peso (kg) *</Label>
+                                        <Input
+                                            id="weight"
+                                            type="number"
+                                            value={formData.weight}
+                                            onChange={(e) => setFormData({...formData, weight: Number(e.target.value)})}
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="age">Edad *</Label>
+                                        <Input
+                                            id="age"
+                                            type="number"
+                                            value={formData.age}
+                                            onChange={(e) => setFormData({...formData, age: Number(e.target.value)})}
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="size">Talle *</Label>
+                                        <Input
+                                            id="size"
+                                            value={formData.size}
+                                            onChange={(e) => setFormData({...formData, size: e.target.value})}
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="templateType">Tipo de Plantilla *</Label>
+                                        <Select
+                                            value={formData.templateType}
+                                            onValueChange={(value) => setFormData({...formData, templateType: value})}
+                                        >
+                                            <SelectItem value="Deportiva">Deportiva</SelectItem>
+                                            <SelectItem value="Multiperforada">Multiperforada</SelectItem>
+                                            <SelectItem value="Sandalia">Sandalia</SelectItem>
+                                            <SelectItem value="Depresible">Depresible</SelectItem>
+                                            <SelectItem value="Cuerina">Cuerina</SelectItem>
+                                        </Select>
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="format">Formato *</Label>
+                                        <Select
+                                            value={formData.format}
+                                            onValueChange={(value) => setFormData({...formData, format: value})}
+                                        >
+                                            <SelectItem value="2/3">2/3</SelectItem>
+                                            <SelectItem value="Entera">Entera</SelectItem>
+                                        </Select>
+                                    </div>
+                                </div>
+                                
+                                <div>
+                                    <Label htmlFor="observations">Observaciones</Label>
+                                    <Textarea
+                                        id="observations"
+                                        value={formData.observations}
+                                        onChange={(e) => setFormData({...formData, observations: e.target.value})}
+                                        rows={4}
+                                        placeholder="Detalles adicionales sobre el pedido..."
+                                    />
+                                </div>
+                                
+                                {/* NUEVA SECCIÓN: ADJUNTAR FOTOS */}
+                                <div>
+                                    <Label>📷 Fotos del Paciente (Opcional)</Label>
+                                    <div 
+                                        className={`file-upload ${dragOver ? 'dragover' : ''} mt-2`}
+                                        onDrop={handleDrop}
+                                        onDragOver={handleDragOver}
+                                        onDragLeave={handleDragLeave}
+                                        onClick={() => fileInputRef.current?.click()}
+                                    >
+                                        <div className="text-center">
+                                            <span className="text-4xl mb-2 block">📷</span>
+                                            <p className="text-gray-600 mb-1">
+                                                Arrastra fotos aquí o haz clic para seleccionar
+                                            </p>
+                                            <p className="text-sm text-gray-500">
+                                                Formatos: JPG, PNG, GIF (Máx. 5MB por foto)
+                                            </p>
+                                        </div>
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept="image/*"
+                                            multiple
+                                            onChange={handleFileInputChange}
+                                            style={{display: 'none'}}
+                                        />
+                                    </div>
+
+                                    {/* Vista previa de fotos */}
+                                    {attachedPhotos.length > 0 && (
+                                        <div className="mt-4">
+                                            <Label className="mb-3">Fotos adjuntas ({attachedPhotos.length}):</Label>
+                                            <div className="flex flex-wrap gap-2">
+                                                {attachedPhotos.map(photo => (
+                                                    <div key={photo.id} className="photo-container">
+                                                        <img 
+                                                            src={photo.data} 
+                                                            alt="Foto del paciente"
+                                                            className="photo-preview"
+                                                        />
+                                                        <div 
+                                                            className="remove-photo"
+                                                            onClick={() => removePhoto(photo.id)}
+                                                            title="Eliminar foto"
+                                                        >
+                                                            ✖
+                                                        </div>
+                                                        <div className="text-center mt-1">
+                                                            <p className="text-xs text-gray-500 max-w-[80px] truncate">
+                                                                {photo.name}
+                                                            </p>
+                                                            <p className="text-xs text-gray-400">
+                                                                {formatFileSize(photo.size)}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                                
+                                <Button type="submit" className="w-full">
+                                    {editOrder ? 'Actualizar Pedido' : 'Crear Pedido'}
+                                </Button>
+                            </form>
+                        </CardContent>
+                    </Card>
+                </div>
+            );
+        };
+
+        // Orders List Component
+        const OrdersList = () => {
+            const { currentUser, orders, setOrders } = useContext(AppContext);
+            const [showForm, setShowForm] = useState(false);
+            const [editingOrder, setEditingOrder] = useState(null);
+            const [showFilters, setShowFilters] = useState(false);
+            
+            const [filters, setFilters] = useState({
+                searchText: '',
+                status: 'all',
+                templateType: 'all',
+                format: 'all',
+                sucursal: 'all'
+            });
+
+            const isAdmin = currentUser?.role === 'admin';
+
+            const filteredOrders = orders.filter(order => {
+                if (!isAdmin && order.sucursalId !== currentUser?.id) return false;
+                
+                if (filters.searchText) {
+                    const searchLower = filters.searchText.toLowerCase();
+                    const matchText = 
+                        order.patientName.toLowerCase().includes(searchLower) ||
+                        order.patientLastName.toLowerCase().includes(searchLower) ||
+                        order.observations.toLowerCase().includes(searchLower) ||
+                        `${order.patientName} ${order.patientLastName}`.toLowerCase().includes(searchLower);
+                    
+                    if (!matchText) return false;
+                }
+                
+                if (filters.status !== 'all' && order.status !== filters.status) return false;
+                if (filters.templateType !== 'all' && order.templateType !== filters.templateType) return false;
+                if (filters.format !== 'all' && order.format !== filters.format) return false;
+                if (isAdmin && filters.sucursal !== 'all' && order.sucursalName !== filters.sucursal) return false;
+                
+                return true;
+            });
+
+            const handleStatusChange = (orderId, newStatus) => {
+                const updatedOrders = orders.map(order =>
+                    order.id === orderId
+                        ? { ...order, status: newStatus, updatedAt: new Date() }
+                        : order
+                );
+                setOrders(updatedOrders);
+            };
+
+            const handleSaveOrder = (orderData) => {
+                if (editingOrder) {
+                    const updatedOrders = orders.map(order =>
+                        order.id === editingOrder.id
+                            ? { ...order, ...orderData }
+                            : order
+                    );
+                    setOrders(updatedOrders);
+                } else {
+                    const newOrder = {
+                        id: Date.now().toString(),
+                        ...orderData
+                    };
+                    setOrders([...orders, newOrder]);
+                }
+                
+                setShowForm(false);
+                setEditingOrder(null);
+            };
+
+            const getStatusColor = (status) => {
+                switch (status) {
+                    case 'Pendiente': return 'bg-red-100 text-red-800 border-red-200';
+                    case 'Produccion': return 'bg-yellow-100 text-yellow-800 border-yellow-200';
+                    case 'Terminado': return 'bg-blue-100 text-blue-800 border-blue-200';
+                    case 'Entregado': return 'bg-green-100 text-green-800 border-green-200';
+                    default: return 'bg-gray-100 text-gray-800 border-gray-200';
+                }
+            };
+
+            const exportToCSV = () => {
+                const headers = ['ID', 'Sucursal', 'Paciente', 'Peso', 'Edad', 'Talle', 'Tipo', 'Formato', 'Estado', 'Fotos', 'Fecha'];
+                const csvContent = [
+                    headers.join(','),
+                    ...filteredOrders.map(order => [
+                        order.id,
+                        order.sucursalName,
+                        `"${order.patientName} ${order.patientLastName}"`,
+                        order.weight,
+                        order.age,
+                        order.size,
+                        order.templateType,
+                        order.format,
+                        order.status,
+                        order.attachments?.length || 0,
+                        order.createdAt.toLocaleDateString()
+                    ].join(','))
+                ].join('\n');
+
+                const blob = new Blob([csvContent], { type: 'text/csv' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `pedidos_${new Date().toISOString().split('T')[0]}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            };
+
+            const clearFilters = () => {
+                setFilters({
+                    searchText: '',
+                    status: 'all',
+                    templateType: 'all',
+                    format: 'all',
+                    sucursal: 'all'
+                });
+            };
+
+            const uniqueSucursales = isAdmin 
+                ? [...new Set(orders.map(order => order.sucursalName))]
+                : [];
+
+            const viewOrderDetails = (order) => {
+                let details = `Detalles del Pedido:\n\nPaciente: ${order.patientName} ${order.patientLastName}\nEdad: ${order.age} años\nPeso: ${order.weight}kg\nTalle: ${order.size}\nTipo: ${order.templateType}\nFormato: ${order.format}\nObservaciones: ${order.observations || 'Ninguna'}\nFotos adjuntas: ${order.attachments?.length || 0}`;
+                
+                if (order.attachments && order.attachments.length > 0) {
+                    details += `\n\nPara ver las fotos, haz clic en "Ver Fotos" en las acciones.`;
+                }
+                
+                alert(details);
+            };
+
+            const viewOrderPhotos = (order) => {
+                if (!order.attachments || order.attachments.length === 0) {
+                    alert('Este pedido no tiene fotos adjuntas.');
+                    return;
+                }
+
+                // Crear ventana modal para mostrar fotos
+                const modal = document.createElement('div');
+                modal.style.cssText = `
+                    position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+                    background: rgba(0,0,0,0.8); z-index: 1000; display: flex; 
+                    align-items: center; justify-content: center; padding: 20px;
+                `;
+                
+                const content = document.createElement('div');
+                content.style.cssText = `
+                    background: white; border-radius: 8px; padding: 20px; 
+                    max-width: 90%; max-height: 90%; overflow: auto;
+                `;
+                
+                let photosHtml = `<h3 style="margin-bottom: 15px;">Fotos de ${order.patientName} ${order.patientLastName}</h3>`;
+                photosHtml += '<div style="display: flex; flex-wrap: wrap; gap: 10px;">';
+                
+                order.attachments.forEach(photo => {
+                    photosHtml += `
+                        <div style="text-align: center;">
+                            <img src="${photo.data}" style="width: 150px; height: 150px; object-fit: cover; border-radius: 8px; border: 2px solid #e5e7eb;" alt="${photo.name}">
+                            <p style="font-size: 12px; margin: 5px 0; color: #6b7280;">${photo.name}</p>
+                        </div>
+                    `;
+                });
+                
+                photosHtml += '</div>';
+                photosHtml += '<button onclick="this.closest(\'.modal\').remove()" style="margin-top: 15px; padding: 8px 16px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer;">Cerrar</button>';
+                
+                content.innerHTML = photosHtml;
+                modal.className = 'modal';
+                modal.appendChild(content);
+                document.body.appendChild(modal);
+                
+                modal.onclick = (e) => {
+                    if (e.target === modal) {
+                        modal.remove();
+                    }
+                };
+            };
+
+            if (showForm) {
+                return (
+                    <OrderForm
+                        onClose={() => {
+                            setShowForm(false);
+                            setEditingOrder(null);
+                        }}
+                        onSave={handleSaveOrder}
+                        editOrder={editingOrder}
+                    />
+                );
+            }
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 className="text-2xl font-bold text-gray-800">
+                                {isAdmin ? 'Todos los Pedidos' : 'Mis Pedidos'}
+                            </h2>
+                            <p className="text-sm text-gray-600">
+                                Mostrando {filteredOrders.length} pedidos
+                            </p>
+                        </div>
+                        <div className="flex gap-2">
+                            {!isAdmin && (
+                                <Button onClick={() => setShowForm(true)}>
+                                    ➕ Nuevo Pedido
+                                </Button>
+                            )}
+                            {isAdmin && (
+                                <Button onClick={exportToCSV} variant="outline">
+                                    📥 Exportar CSV
+                                </Button>
+                            )}
+                            <Button 
+                                variant="outline" 
+                                onClick={() => setShowFilters(!showFilters)}
+                            >
+                                🔍 {showFilters ? 'Ocultar Filtros' : 'Filtros'}
+                            </Button>
+                        </div>
+                    </div>
+
+                    <Card>
+                        <CardContent className="pt-4">
+                            <div className="flex items-center space-x-2">
+                                <span className="text-gray-400">🔍</span>
+                                <Input
+                                    placeholder="Buscar por nombre, apellido u observaciones..."
+                                    value={filters.searchText}
+                                    onChange={(e) => setFilters({...filters, searchText: e.target.value})}
+                                    className="flex-1"
+                                />
+                                {filters.searchText && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setFilters({...filters, searchText: ''})}
+                                    >
+                                        ✖️
+                                    </Button>
+                                )}
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    {showFilters && (
+                        <Card>
+                            <CardHeader>
+                                <div className="flex items-center justify-between">
+                                    <CardTitle className="text-lg">Filtros Avanzados</CardTitle>
+                                    <Button variant="outline" size="sm" onClick={clearFilters}>
+                                        Limpiar Filtros
+                                    </Button>
+                                </div>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <Label>Estado</Label>
+                                        <Select
+                                            value={filters.status}
+                                            onValueChange={(value) => setFilters({...filters, status: value})}
+                                        >
+                                            <SelectItem value="all">Todos los estados</SelectItem>
+                                            <SelectItem value="Pendiente">Pendiente</SelectItem>
+                                            <SelectItem value="Produccion">Produccion</SelectItem>
+                                            <SelectItem value="Terminado">Terminado</SelectItem>
+                                            <SelectItem value="Entregado">Entregado</SelectItem>
+                                        </Select>
+                                    </div>
+
+                                    <div>
+                                        <Label>Tipo de Plantilla</Label>
+                                        <Select
+                                            value={filters.templateType}
+                                            onValueChange={(value) => setFilters({...filters, templateType: value})}
+                                        >
+                                            <SelectItem value="all">Todos los tipos</SelectItem>
+                                            <SelectItem value="Deportiva">Deportiva</SelectItem>
+                                            <SelectItem value="Multiperforada">Multiperforada</SelectItem>
+                                            <SelectItem value="Sandalia">Sandalia</SelectItem>
+                                            <SelectItem value="Depresible">Depresible</SelectItem>
+                                            <SelectItem value="Cuerina">Cuerina</SelectItem>
+                                        </Select>
+                                    </div>
+
+                                    <div>
+                                        <Label>Formato</Label>
+                                        <Select
+                                            value={filters.format}
+                                            onValueChange={(value) => setFilters({...filters, format: value})}
+                                        >
+                                            <SelectItem value="all">Todos</SelectItem>
+                                            <SelectItem value="2/3">2/3</SelectItem>
+                                            <SelectItem value="Entera">Entera</SelectItem>
+                                        </Select>
+                                    </div>
+
+                                    {isAdmin && (
+                                        <div>
+                                            <Label>Sucursal</Label>
+                                            <Select
+                                                value={filters.sucursal}
+                                                onValueChange={(value) => setFilters({...filters, sucursal: value})}
+                                            >
+                                                <SelectItem value="all">Todas</SelectItem>
+                                                {uniqueSucursales.map(sucursal => (
+                                                    <SelectItem key={sucursal} value={sucursal}>{sucursal}</SelectItem>
+                                                ))}
+                                            </Select>
+                                        </div>
+                                    )}
+                                </div>
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    <Card>
+                        <CardContent>
+                            <div className="overflow-x-auto">
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="border-b">
+                                            <th className="text-left py-2">Paciente</th>
+                                            {isAdmin && <th className="text-left py-2">Sucursal</th>}
+                                            <th className="text-left py-2">Tipo/Formato</th>
+                                            <th className="text-left py-2">Talle</th>
+                                            <th className="text-left py-2">Estado</th>
+                                            <th className="text-left py-2">Fotos</th>
+                                            <th className="text-left py-2">Fecha</th>
+                                            <th className="text-center py-2">Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredOrders.map(order => (
+                                            <tr key={order.id} className="border-b">
+                                                <td className="py-2">
+                                                    <div>
+                                                        <p className="font-medium">{order.patientName} {order.patientLastName}</p>
+                                                        <p className="text-sm text-gray-500">{order.age} años, {order.weight}kg</p>
+                                                    </div>
+                                                </td>
+                                                {isAdmin && (
+                                                    <td className="py-2">{order.sucursalName}</td>
+                                                )}
+                                                <td className="py-2">
+                                                    <div>
+                                                        <p className="font-medium">{order.templateType}</p>
+                                                        <p className="text-sm text-gray-500">{order.format}</p>
+                                                    </div>
+                                                </td>
+                                                <td className="py-2">{order.size}</td>
+                                                <td className="py-2">
+                                                    {isAdmin ? (
+                                                        <Select
+                                                            value={order.status}
+                                                            onValueChange={(value) => handleStatusChange(order.id, value)}
+                                                            className={`w-36 ${getStatusColor(order.status)}`}
+                                                        >
+                                                            <SelectItem value="Pendiente">Pendiente</SelectItem>
+                                                            <SelectItem value="Produccion">Produccion</SelectItem>
+                                                            <SelectItem value="Terminado">Terminado</SelectItem>
+                                                            <SelectItem value="Entregado">Entregado</SelectItem>
+                                                        </Select>
+                                                    ) : (
+                                                        <span className={`px-2 py-1 rounded-full text-xs ${getStatusColor(order.status)}`}>
+                                                            {order.status}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="py-2">
+                                                    <span className="text-sm">
+                                                        {order.attachments?.length || 0} 📷
+                                                    </span>
+                                                </td>
+                                                <td className="py-2">{order.createdAt.toLocaleDateString()}</td>
+                                                <td className="py-2">
+                                                    <div className="flex space-x-1 justify-center">
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => viewOrderDetails(order)}
+                                                            title="Ver detalles"
+                                                        >
+                                                            👁️
+                                                        </Button>
+                                                        {order.attachments?.length > 0 && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() => viewOrderPhotos(order)}
+                                                                title="Ver fotos"
+                                                            >
+                                                                📷
+                                                            </Button>
+                                                        )}
+                                                        {!isAdmin && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() => {
+                                                                    setEditingOrder(order);
+                                                                    setShowForm(true);
+                                                                }}
+                                                                title="Editar"
+                                                            >
+                                                                ✏️
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+            );
+        };
+
+        // Statistics Component - CON GRÁFICOS COMPLETOS
+        const Statistics = () => {
+            const { currentUser, orders } = useContext(AppContext);
+            const isAdmin = currentUser?.role === 'admin';
+
+            const filteredOrders = isAdmin
+                ? orders
+                : orders.filter(order => order.sucursalId === currentUser?.id);
+
+            const totalOrders = filteredOrders.length;
+            const pendingOrders = filteredOrders.filter(o => o.status === 'Pendiente').length;
+            const productionOrders = filteredOrders.filter(o => o.status === 'Produccion').length;
+            const finishedOrders = filteredOrders.filter(o => o.status === 'Terminado').length;
+            const deliveredOrders = filteredOrders.filter(o => o.status === 'Entregado').length;
+
+            // Datos para gráfico de torta - Estados
+            const statusChartData = {
+                labels: ['Pendiente', 'Produccion', 'Terminado', 'Entregado'],
+                datasets: [{
+                    data: [pendingOrders, productionOrders, finishedOrders, deliveredOrders],
+                    backgroundColor: ['#ef4444', '#eab308', '#3b82f6', '#22c55e'],
+                    borderColor: ['#dc2626', '#d97706', '#2563eb', '#16a34a'],
+                    borderWidth: 2
+                }]
+            };
+
+            // Datos para gráfico de barras - Tipos de plantillas
+            const templateStats = filteredOrders.reduce((acc, order) => {
+                acc[order.templateType] = (acc[order.templateType] || 0) + 1;
+                return acc;
+            }, {});
+
+            const templateChartData = {
+                labels: Object.keys(templateStats),
+                datasets: [{
+                    label: 'Cantidad de Pedidos',
+                    data: Object.values(templateStats),
+                    backgroundColor: ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b'],
+                    borderColor: ['#2563eb', '#7c3aed', '#0891b2', '#059669', '#d97706'],
+                    borderWidth: 2
+                }]
+            };
+
+            // Datos para gráfico de barras - Sucursales (solo admin)
+            const branchStats = isAdmin
+                ? orders.reduce((acc, order) => {
+                    const branch = acc.find(b => b.sucursal === order.sucursalName);
+                    if (branch) {
+                        branch.pedidos += 1;
+                        if (order.status === 'Entregado') branch.entregados += 1;
+                    } else {
+                        acc.push({
+                            sucursal: order.sucursalName,
+                            pedidos: 1,
+                            entregados: order.status === 'Entregado' ? 1 : 0
+                        });
+                    }
+                    return acc;
+                }, [])
+                : [];
+
+            const branchChartData = {
+                labels: branchStats.map(b => b.sucursal),
+                datasets: [
+                    {
+                        label: 'Total Pedidos',
+                        data: branchStats.map(b => b.pedidos),
+                        backgroundColor: '#3b82f6',
+                        borderColor: '#2563eb',
+                        borderWidth: 2
+                    },
+                    {
+                        label: 'Entregados',
+                        data: branchStats.map(b => b.entregados),
+                        backgroundColor: '#22c55e',
+                        borderColor: '#16a34a',
+                        borderWidth: 2
+                    }
+                ]
+            };
+
+            // Datos para gráfico de líneas - Evolución mensual
+            const monthlyData = Array.from({ length: 6 }, (_, i) => {
+                const date = new Date();
+                date.setMonth(date.getMonth() - (5 - i));
+                const monthOrders = filteredOrders.filter(order => {
+                    const orderDate = new Date(order.createdAt);
+                    return orderDate.getMonth() === date.getMonth() && orderDate.getFullYear() === date.getFullYear();
+                });
+                
+                return {
+                    month: date.toLocaleDateString('es-ES', { month: 'short' }),
+                    pedidos: monthOrders.length,
+                    entregados: monthOrders.filter(o => o.status === 'Entregado').length
+                };
+            });
+
+            const monthlyChartData = {
+                labels: monthlyData.map(m => m.month),
+                datasets: [
+                    {
+                        label: 'Total Pedidos',
+                        data: monthlyData.map(m => m.pedidos),
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    },
+                    {
+                        label: 'Entregados',
+                        data: monthlyData.map(m => m.entregados),
+                        borderColor: '#22c55e',
+                        backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }
+                ]
+            };
+
+            const chartOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                    }
+                }
+            };
+
+            return (
+                <div className="space-y-6">
+                    <h2 className="text-2xl font-bold text-gray-800">
+                        {isAdmin ? 'Estadísticas Globales' : 'Mis Estadísticas'}
+                    </h2>
+
+                    {/* Tarjetas de resumen */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-sm font-medium">📦 Total Pedidos</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold">{totalOrders}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-sm font-medium">🔴 Pendientes</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-red-600">{pendingOrders}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-sm font-medium">🟡 Producción</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-yellow-600">{productionOrders}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-sm font-medium">🔵 Terminados</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-blue-600">{finishedOrders}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-sm font-medium">🟢 Entregados</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-green-600">{deliveredOrders}</div>
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    {/* Gráficos */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        {/* Gráfico de Torta - Estados */}
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>🥧 Distribución por Estado</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <ChartComponent
+                                    type="doughnut"
+                                    data={statusChartData}
+                                    options={{
+                                        ...chartOptions,
+                                        plugins: {
+                                            ...chartOptions.plugins,
+                                            legend: {
+                                                position: 'bottom'
+                                            }
+                                        }
+                                    }}
+                                />
+                            </CardContent>
+                        </Card>
+
+                        {/* Gráfico de Barras - Tipos de Plantillas */}
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>📊 Tipos de Plantillas</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <ChartComponent
+                                    type="bar"
+                                    data={templateChartData}
+                                    options={{
+                                        ...chartOptions,
+                                        scales: {
+                                            y: {
+                                                beginAtZero: true,
+                                                ticks: {
+                                                    stepSize: 1
+                                                }
+                                            }
+                                        }
+                                    }}
+                                />
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    {/* Gráfico de Líneas - Evolución Mensual */}
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>📈 Evolución Mensual</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <ChartComponent
+                                type="line"
+                                data={monthlyChartData}
+                                options={{
+                                    ...chartOptions,
+                                    scales: {
+                                        y: {
+                                            beginAtZero: true,
+                                            ticks: {
+                                                stepSize: 1
+                                            }
+                                        }
+                                    }
+                                }}
+                            />
+                        </CardContent>
+                    </Card>
+
+                    {/* Gráfico de Barras - Estadísticas por Sucursal (Solo Admin) */}
+                    {isAdmin && branchStats.length > 0 && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>🏢 Estadísticas por Sucursal</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <ChartComponent
+                                    type="bar"
+                                    data={branchChartData}
+                                    options={{
+                                        ...chartOptions,
+                                        scales: {
+                                            y: {
+                                                beginAtZero: true,
+                                                ticks: {
+                                                    stepSize: 1
+                                                }
+                                            }
+                                        }
+                                    }}
+                                />
+                            </CardContent>
+                        </Card>
+                    )}
+                </div>
+            );
+        };
+
+        // Main App Component
+        const CebipApp = () => {
+            const [currentUser, setCurrentUser] = useState(null);
+            const [users, setUsers] = useState(sampleUsers);
+            const [orders, setOrders] = useState(sampleOrders);
+            const [activeTab, setActiveTab] = useState('orders');
+            const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+            const handleLogin = (user) => {
+                setCurrentUser(user);
+                setActiveTab('orders');
+            };
+
+            const handleLogout = () => {
+                setCurrentUser(null);
+                setActiveTab('orders');
+                setMobileMenuOpen(false);
+            };
+
+            if (!currentUser) {
+                return (
+                    <AppContext.Provider value={{
+                        currentUser,
+                        setCurrentUser,
+                        users,
+                        setUsers,
+                        orders,
+                        setOrders
+                    }}>
+                        <LoginForm onLogin={handleLogin} users={users} />
+                    </AppContext.Provider>
+                );
+            }
+
+            const isAdmin = currentUser.role === 'admin';
+
+            const menuItems = isAdmin
+                ? [
+                    { id: 'orders', label: 'Pedidos', icon: '📦' },
+                    { id: 'statistics', label: 'Estadísticas', icon: '📊' },
+                    { id: 'users', label: 'Sucursales', icon: '👥' }
+                  ]
+                : [
+                    { id: 'orders', label: 'Mis Pedidos', icon: '📦' },
+                    { id: 'statistics', label: 'Mis Estadísticas', icon: '📊' }
+                  ];
+
+            const renderContent = () => {
+                switch (activeTab) {
+                    case 'orders':
+                        return <OrdersList />;
+                    case 'statistics':
+                        return <Statistics />;
+                    case 'users':
+                        return isAdmin ? <UserManagement /> : null;
+                    default:
+                        return <OrdersList />;
+                }
+            };
+
+            return (
+                <AppContext.Provider value={{
+                    currentUser,
+                    setCurrentUser,
+                    users,
+                    setUsers,
+                    orders,
+                    setOrders
+                }}>
+                    <div className="min-h-screen bg-gray-50">
+                        <header className="bg-white shadow-sm border-b">
+                            <div className="px-4 sm:px-6 lg:px-8">
+                                <div className="flex justify-between items-center py-4">
+                                    <div className="flex items-center">
+                                        <span className="text-3xl mr-3">🏢</span>
+                                        <div>
+                                            <h1 className="text-xl font-bold text-gray-900">Cebip</h1>
+                                            <p className="text-sm text-gray-500">Plantillas Ortopédicas</p>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="flex items-center space-x-4">
+                                        <div className="hidden sm:block">
+                                            <p className="text-sm text-gray-600">
+                                                {currentUser.name} ({currentUser.sucursalName})
+                                            </p>
+                                        </div>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleLogout}
+                                        >
+                                            🚪 Salir
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        </header>
+
+                        <div className="flex">
+                            <aside className="hidden md:flex md:flex-col md:w-64 bg-white shadow-sm">
+                                <nav className="flex-1 px-4 py-6 space-y-2">
+                                    {menuItems.map((item) => (
+                                        <button
+                                            key={item.id}
+                                            onClick={() => setActiveTab(item.id)}
+                                            className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                                                activeTab === item.id
+                                                    ? 'bg-blue-100 text-blue-700'
+                                                    : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                                            }`}
+                                        >
+                                            <span className="mr-3">{item.icon}</span>
+                                            {item.label}
+                                        </button>
+                                    ))}
+                                </nav>
+                            </aside>
+
+                            <main className="flex-1 p-4 md:p-6 lg:p-8">
+                                <div className="md:hidden mb-4">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setMobileMenuOpen(true)}
+                                    >
+                                        ☰ Menú
+                                    </Button>
+                                </div>
+
+                                {renderContent()}
+                            </main>
+                        </div>
+                    </div>
+                </AppContext.Provider>
+            );
+        };
+
+        // Render App
+        ReactDOM.render(<CebipApp />, document.getElementById('root'));
+    </script>
+</body>
+</html>
